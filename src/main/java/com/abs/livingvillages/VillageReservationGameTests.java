@@ -3702,6 +3702,9 @@ public final class VillageReservationGameTests {
         Villager visitor = helper.spawn(EntityType.VILLAGER, 2, 1, 2);
         Villager peer = helper.spawn(EntityType.VILLAGER, 6, 1, 2);
         Villager thirdResident = helper.spawn(EntityType.VILLAGER, 6, 1, 6);
+        visitor.setOnGround(true);
+        peer.setOnGround(true);
+        thirdResident.setOnGround(true);
         visitor.getBrain().setActiveActivityIfPossible(net.minecraft.world.entity.schedule.Activity.IDLE);
         peer.getBrain().setActiveActivityIfPossible(net.minecraft.world.entity.schedule.Activity.IDLE);
         thirdResident.getBrain().setActiveActivityIfPossible(net.minecraft.world.entity.schedule.Activity.IDLE);
@@ -3713,6 +3716,8 @@ public final class VillageReservationGameTests {
             "An active population food delivery must prevent starting a low-priority social visit.");
         visitor.getPersistentData().putBoolean(VillagePopulation.ACTIVE_KEY, false);
 
+        helper.assertTrue(VillageDailyLife.findAvailablePeer(visitor, helper.getLevel()) == peer,
+            "The nearby grounded idle peer must be reachable via GroundPathNavigation.");
         boolean started = VillageDailyLife.tryStartSocialVisit(visitor, helper.getLevel(), now, true);
         helper.assertTrue(started
                 && visitor.getPersistentData().getBoolean("livingvillages_daily_life_social_active")
