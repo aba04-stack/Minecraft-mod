@@ -293,12 +293,35 @@ public final class VillageDefense {
 
     private static void equipFromNearbyStorage(Villager guard, ServerLevel level) {
         // Gear comes from real items placed in local chests/barrels; nothing is conjured.
-        equipSlot(guard, level, EquipmentSlot.MAINHAND, VillageDefense::isSword);
-        equipSlot(guard, level, EquipmentSlot.HEAD, VillageDefense::isHelmet);
-        equipSlot(guard, level, EquipmentSlot.CHEST, VillageDefense::isChestplate);
-        equipSlot(guard, level, EquipmentSlot.LEGS, VillageDefense::isLeggings);
-        equipSlot(guard, level, EquipmentSlot.FEET, VillageDefense::isBoots);
-        equipSlot(guard, level, EquipmentSlot.OFFHAND, stack -> stack.is(Items.SHIELD));
+        // Equip from the guard's own inventory first, then collect nearby owned storages in ONE
+        // ring-ordered pass instead of scanning the full 21x21x8 box six times.
+        boolean needWeapon = !equipFromInventory(guard, EquipmentSlot.MAINHAND, VillageDefense::isSword);
+        boolean needHelm = !equipFromInventory(guard, EquipmentSlot.HEAD, VillageDefense::isHelmet);
+        boolean needChest = !equipFromInventory(guard, EquipmentSlot.CHEST, VillageDefense::isChestplate);
+        boolean needLegs = !equipFromInventory(guard, EquipmentSlot.LEGS, VillageDefense::isLeggings);
+        boolean needBoots = !equipFromInventory(guard, EquipmentSlot.FEET, VillageDefense::isBoots);
+        boolean needShield = !equipFromInventory(guard, EquipmentSlot.OFFHAND, stack -> stack.is(Items.SHIELD));
+
+        if (needWeapon || needHelm || needChest || needLegs || needBoots || needShield) {
+            int radius = Math.min(10, LivingVillagesConfig.RESOURCE_CHEST_RADIUS_BLOCKS.get());
+            BlockPos origin = guard.blockPosition();
+            BlockPos home = VillagerRoles.getHome(guard);
+            final BlockPos ownershipCenter = home == null ? origin : home;
+            List<BlockPos> storages = VillageScanRings.collectInBox(origin, radius, 3, 4, pos ->
+                level.hasChunkAt(pos) && isStorage(level.getBlockState(pos))
+                    && VillageRegistry.isStorageForVillage(level, ownershipCenter, pos)
+                    && VillageReservations.isStorageAvailable(level, pos, guard));
+            for (BlockPos pos : storages) {
+                if (!(level.getBlockEntity(pos) instanceof Container container)) continue;
+                if (needWeapon) needWeapon = !equipFromContainer(guard, container, EquipmentSlot.MAINHAND, VillageDefense::isSword);
+                if (needHelm) needHelm = !equipFromContainer(guard, container, EquipmentSlot.HEAD, VillageDefense::isHelmet);
+                if (needChest) needChest = !equipFromContainer(guard, container, EquipmentSlot.CHEST, VillageDefense::isChestplate);
+                if (needLegs) needLegs = !equipFromContainer(guard, container, EquipmentSlot.LEGS, VillageDefense::isLeggings);
+                if (needBoots) needBoots = !equipFromContainer(guard, container, EquipmentSlot.FEET, VillageDefense::isBoots);
+                if (needShield) needShield = !equipFromContainer(guard, container, EquipmentSlot.OFFHAND, stack -> stack.is(Items.SHIELD));
+                if (!needWeapon && !needHelm && !needChest && !needLegs && !needBoots && !needShield) break;
+            }
+        }
         if (isSword(guard.getItemBySlot(EquipmentSlot.MAINHAND))) {
             BlockPos home = VillagerRoles.getHome(guard);
             if (home != null) {
@@ -307,12 +330,13 @@ public final class VillageDefense {
         }
     }
 
-    private static void equipSlot(Villager guard, ServerLevel level, EquipmentSlot slot, Predicate<ItemStack> predicate) {
+    /** Returns true when the slot already holds matching gear or was filled from the guard's inventory. */
+    private static boolean equipFromInventory(Villager guard, EquipmentSlot slot, Predicate<ItemStack> predicate) {
         ItemStack equipped = guard.getItemBySlot(slot);
-        if (predicate.test(equipped)) return;
+        if (predicate.test(equipped)) return true;
         if (!equipped.isEmpty()) {
             ItemStack remainder = guard.getInventory().addItem(equipped.copy());
-            if (!remainder.isEmpty()) return; // Do not overwrite an item if it cannot be stowed.
+            if (!remainder.isEmpty()) return true; // Do not overwrite an item if it cannot be stowed.
             guard.setItemSlot(slot, ItemStack.EMPTY);
         }
 
@@ -324,38 +348,25 @@ public final class VillageDefense {
             if (candidate.isEmpty()) inventory.setItem(i, ItemStack.EMPTY);
             inventory.setChanged();
             guard.setItemSlot(slot, take);
-            return;
+            return true;
         }
-
-        ItemStack fromStorage = takeMatchingFromStorage(level, guard, guard.blockPosition(), predicate);
-        if (!fromStorage.isEmpty()) guard.setItemSlot(slot, fromStorage);
+        return false;
     }
 
-    private static ItemStack takeMatchingFromStorage(ServerLevel level, Villager guard, BlockPos origin, Predicate<ItemStack> predicate) {
-        int radius = Math.min(10, LivingVillagesConfig.RESOURCE_CHEST_RADIUS_BLOCKS.get());
-        BlockPos ownershipCenter = VillagerRoles.getHome(guard);
-        if (ownershipCenter == null) ownershipCenter = guard.blockPosition();
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
-                for (int dy = -3; dy <= 4; dy++) {
-                    BlockPos pos = origin.offset(dx, dy, dz);
-                    if (!level.hasChunkAt(pos) || !isStorage(level.getBlockState(pos))
-                        || !VillageRegistry.isStorageForVillage(level, ownershipCenter, pos)
-                        || !VillageReservations.isStorageAvailable(level, pos, guard)) continue;
-                    BlockEntity be = level.getBlockEntity(pos);
-                    if (!(be instanceof Container container)) continue;
-                    for (int slot = 0; slot < container.getContainerSize(); slot++) {
-                        ItemStack stack = container.getItem(slot);
-                        if (!predicate.test(stack)) continue;
-                        ItemStack take = stack.split(1);
-                        if (stack.isEmpty()) container.setItem(slot, ItemStack.EMPTY);
-                        container.setChanged();
-                        return take;
-                    }
-                }
-            }
+    /** Moves one real matching item from an owned storage container into the guard's empty slot. */
+    private static boolean equipFromContainer(Villager guard, Container container, EquipmentSlot slot,
+                                              Predicate<ItemStack> predicate) {
+        if (!guard.getItemBySlot(slot).isEmpty()) return true;
+        for (int i = 0; i < container.getContainerSize(); i++) {
+            ItemStack stack = container.getItem(i);
+            if (!predicate.test(stack)) continue;
+            ItemStack take = stack.split(1);
+            if (stack.isEmpty()) container.setItem(i, ItemStack.EMPTY);
+            container.setChanged();
+            guard.setItemSlot(slot, take);
+            return true;
         }
-        return ItemStack.EMPTY;
+        return false;
     }
 
     private static boolean isStorage(BlockState state) {

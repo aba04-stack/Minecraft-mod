@@ -114,8 +114,7 @@ public final class LivingVillages {
             runIndustryInActiveAreas(server);
         }
 
-        // Cap legacy 60-second configurations so newly available work is planned promptly.
-        long intervalTicks = Math.min(LivingVillagesConfig.SCAN_INTERVAL_SECONDS.get(), 10) * 20L;
+        long intervalTicks = LivingVillagesConfig.SCAN_INTERVAL_SECONDS.get() * 20L;
         boolean queuedElderOrder = tickCounter % 20L == 0L && hasPendingElderOrder(server);
         if (!LivingVillagesConfig.ENABLE_AUTONOMOUS_DEVELOPMENT.get()
             || (!queuedElderOrder && tickCounter % intervalTicks != 0L)) {
@@ -701,9 +700,7 @@ public final class LivingVillages {
             || state.is(Blocks.COARSE_DIRT)
             || state.is(Blocks.ROOTED_DIRT)
             || state.is(Blocks.PODZOL)
-            || state.is(Blocks.MYCELIUM)
-            || state.is(Blocks.DIRT_PATH)
-            || state.is(Blocks.FARMLAND);
+            || state.is(Blocks.MYCELIUM);
     }
 
     private boolean canReturnEmptyBucket(List<Container> containers) {
@@ -888,9 +885,9 @@ public final class LivingVillages {
 
                 BlockPos groundPos = new BlockPos(x, baseY - 1, z);
                 BlockState ground = level.getBlockState(groundPos);
-                if ((!ground.isSolidRender(level, groundPos)
-                        && !ground.is(Blocks.DIRT_PATH)
-                        && !ground.is(Blocks.FARMLAND))
+                if (!ground.isSolidRender(level, groundPos)
+                    || ground.is(Blocks.DIRT_PATH)
+                    || ground.is(Blocks.FARMLAND)
                     || !ground.getFluidState().isEmpty()) {
                     return false;
                 }

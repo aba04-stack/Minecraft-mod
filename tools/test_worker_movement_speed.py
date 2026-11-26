@@ -35,8 +35,12 @@ industry = (JAVA / "VillageIndustry.java").read_text(encoding="utf-8")
 
 assert "tickCounter % 20L == 0L" in main, "roles should be reconciled every second"
 assert "tickCounter % 100L == 0L" in main, "industry should run every five seconds"
-assert "Math.min(LivingVillagesConfig.SCAN_INTERVAL_SECONDS.get(), 10) * 20L" in main, (
-    "full planner must not wait longer than ten seconds, including with old configs"
+config = (JAVA / "LivingVillagesConfig.java").read_text(encoding="utf-8")
+assert 'defineInRange("scan_interval_seconds", 10, 5, 600)' in config, (
+    "planner scan interval must default to 10 seconds and allow admin tuning"
+)
+assert "long intervalTicks = LivingVillagesConfig.SCAN_INTERVAL_SECONDS.get() * 20L;" in main, (
+    "planner must honor the configured scan interval instead of silently clamping it"
 )
 assert "SEARCH_RETRY_TICKS = 40" in tree and "ROUTE_RETRY_TICKS = 30" in tree
 assert "SEARCH_RETRY_TICKS = 40" in mining and "ROUTE_RETRY_TICKS = 30" in mining

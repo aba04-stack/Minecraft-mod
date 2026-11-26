@@ -2421,35 +2421,39 @@ public final class VillageReservationGameTests {
         // A drop still inside its vanilla pickup delay belongs to whoever dropped it: a player gets forty
         // ticks to take the stack back, and the mod's own food handoff delays its drops by ten.
         ItemEntity delayedDrop = helper.spawn(EntityType.ITEM, 2, 1, 1);
-        delayedDrop.setItem(new ItemStack(Items.OAK_LOG, 4));
+        delayedDrop.setItem(new ItemStack(Items.OAK_LOG, 8));
         delayedDrop.setPickUpDelay(40);
         helper.assertTrue(VillageLogistics.collectPendingMaterials(courier, level) == 0,
             "A courier must not steal a drop that is still inside its pickup delay.");
-        helper.assertTrue(!delayedDrop.isRemoved() && delayedDrop.getItem().getCount() == 4,
+        helper.assertTrue(!delayedDrop.isRemoved() && delayedDrop.getItem().getCount() == 8,
             "The delayed drop must stay untouched on the ground.");
 
-        // Once the delay expires the courier takes exactly what the bill is still missing, never more:
-        // eight of the forty planks are covered, so two more logs close the gap.
+        // While eight loose logs already lie on the ground on top of the four carried logs (12 >= 10),
+        // lumberjacks must not chop additional trees — yet the courier must still pick up the six logs
+        // needed to complete the bill instead of deadlocking until the drops despawn.
+        helper.assertTrue(VillageWorkOrders.pendingWoodLogItem(level, center) == Items.AIR,
+            "Ground drops covering the order must prevent over-chopping by lumberjacks.");
+
+        // Once the delay expires the courier takes the exact remaining six logs, leaving the two surplus
+        // logs untouched on the ground.
         delayedDrop.setPickUpDelay(0);
-        helper.assertTrue(VillageLogistics.collectPendingMaterials(courier, level) == 2,
-            "With eight logs already accounted for, the courier must take two more and leave the rest.");
+        helper.assertTrue(VillageLogistics.collectPendingMaterials(courier, level) == 6,
+            "With four logs carried and ten needed, the courier must collect six logs without deadlocking.");
         helper.assertTrue(!delayedDrop.isRemoved() && delayedDrop.getItem().getCount() == 2,
-            "The surplus logs must stay on the ground for the next trip.");
-        helper.assertTrue(VillageLogistics.collectPendingMaterials(courier, level) == 2,
-            "The remaining two logs must be collected once the bill still misses them.");
-        helper.assertTrue(delayedDrop.isRemoved(), "A fully collected drop must leave the world.");
+            "The two surplus logs must stay on the ground untouched.");
         helper.assertTrue(VillageLogistics.collectPendingMaterials(courier, level) == 0,
-            "With no loose material left the pickup route must be a no-op instead of inventing cargo.");
+            "Once the ten-log bill is fully carried, the courier must leave surplus drops untouched.");
 
         int carriedLogs = 0;
         for (int slot = 0; slot < courier.getInventory().getContainerSize(); slot++) {
             ItemStack stack = courier.getInventory().getItem(slot);
             if (stack.is(Items.OAK_LOG)) carriedLogs += stack.getCount();
         }
-        helper.assertTrue(carriedLogs == 8,
-            "All eight dropped logs must end up carried by the courier: nothing created, nothing lost.");
+        helper.assertTrue(carriedLogs == 10,
+            "All ten required logs must end up carried by the courier: nothing created, nothing lost.");
 
         // The board is level-wide SavedData shared with every other test in this world: leave it tidy.
+        delayedDrop.discard();
         helper.assertTrue(VillageWorkOrders.setState(level, center, order.id(),
                 com.abs.livingvillages.domain.VillageWorkOrderModel.CANCELLED, now + 1L) != null,
             "The fixture order must be cancellable so it stops creating pickup demand.");
@@ -3685,6 +3689,223 @@ public final class VillageReservationGameTests {
             "A restock that fits into the worker's inventory must not drop torches on the ground.");
         helper.assertTrue(data.getLong("livingvillages_cave_next_torch_restock") == 400L,
             "The restock must schedule its next attempt 400 ticks ahead.");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40, batch = "daily_life")
+    public static void idleResidentsCreateOneRealSocialRouteAndReleaseItsClaim(GameTestHelper helper) {
+        for (int x = 0; x <= 10; x++) {
+            for (int z = 0; z <= 10; z++) {
+                helper.setBlock(x, 0, z, Blocks.STONE);
+            }
+        }
+        Villager visitor = helper.spawn(EntityType.VILLAGER, 2, 1, 2);
+        Villager peer = helper.spawn(EntityType.VILLAGER, 6, 1, 2);
+        Villager thirdResident = helper.spawn(EntityType.VILLAGER, 6, 1, 6);
+        visitor.getBrain().setActiveActivityIfPossible(net.minecraft.world.entity.schedule.Activity.IDLE);
+        peer.getBrain().setActiveActivityIfPossible(net.minecraft.world.entity.schedule.Activity.IDLE);
+        thirdResident.getBrain().setActiveActivityIfPossible(net.minecraft.world.entity.schedule.Activity.IDLE);
+
+        long now = helper.getLevel().getGameTime();
+        // A population food trip must block social visits through the shared VillagerTaskCoordinator.
+        visitor.getPersistentData().putBoolean(VillagePopulation.ACTIVE_KEY, true);
+        helper.assertTrue(!VillageDailyLife.tryStartSocialVisit(visitor, helper.getLevel(), now, true),
+            "An active population food delivery must prevent starting a low-priority social visit.");
+        visitor.getPersistentData().putBoolean(VillagePopulation.ACTIVE_KEY, false);
+
+        boolean started = VillageDailyLife.tryStartSocialVisit(visitor, helper.getLevel(), now, true);
+        helper.assertTrue(started
+                && visitor.getPersistentData().getBoolean("livingvillages_daily_life_social_active")
+                && visitor.getBrain().hasMemoryValue(MemoryModuleType.WALK_TARGET),
+            "An idle adult with a reachable nearby peer must receive a real vanilla WALK_TARGET social route.");
+        helper.assertTrue(
+            peer.getPersistentData().getString("livingvillages_daily_life_social_claimed_by")
+                .equals(visitor.getUUID().toString()),
+            "The target resident must have one persistent claim owner for this visit.");
+
+        boolean duplicateStarted = VillageDailyLife.tryStartSocialVisit(thirdResident, helper.getLevel(), now, true);
+        helper.assertTrue(!duplicateStarted,
+            "A third resident must not crowd the same claimed peer or start a second concurrent visit.");
+
+        VillageDailyLife.finishVisit(visitor, helper.getLevel(), visitor.getPersistentData(), true);
+        helper.assertTrue(!visitor.getPersistentData().getBoolean("livingvillages_daily_life_social_active")
+                && peer.getPersistentData().getString("livingvillages_daily_life_social_claimed_by").isEmpty()
+                && visitor.getPersistentData().getLong("livingvillages_daily_life_next_social_attempt") > now,
+            "Finishing the visit must clear only its route/claim and apply a cooldown.");
+        visitor.discard();
+        peer.discard();
+        thirdResident.discard();
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "transfer_rejection")
+    public static void moveRealItemsPreservesRemainingAndSlotOrderWhenFirstSlotIsRejected(GameTestHelper helper) {
+        net.minecraft.world.SimpleContainer source = new net.minecraft.world.SimpleContainer(3);
+        net.minecraft.world.SimpleContainer dest = new net.minecraft.world.SimpleContainer(1);
+
+        ItemStack namedPlanks = new ItemStack(Items.OAK_PLANKS, 10);
+        namedPlanks.set(DataComponents.CUSTOM_NAME, Component.literal("Особые доски"));
+        source.setItem(0, namedPlanks);
+        source.setItem(1, new ItemStack(Items.OAK_PLANKS, 10));
+        dest.setItem(0, new ItemStack(Items.OAK_PLANKS, 60));
+
+        int moved = VillageItemTransfers.moveRealItems(source, dest, Items.OAK_PLANKS, 4, null);
+        helper.assertTrue(moved == 4,
+            "Skipping an incompatible custom-component stack in slot 0 must still move 4 plain planks from slot 1; moved=" + moved);
+        helper.assertTrue(source.getItem(0).getCount() == 10
+                && Component.literal("Особые доски").equals(source.getItem(0).get(DataComponents.CUSTOM_NAME)),
+            "Rejected custom-component planks must stay intact in slot 0 instead of jumping to a later slot.");
+        helper.assertTrue(source.getItem(1).getCount() == 6 && dest.getItem(0).getCount() == 64,
+            "Plain planks must transfer cleanly into the matching partial stack.");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "scan_rings_distant")
+    public static void nearestInBoxWithDistantOriginScansOnlyTheBoxVolume(GameTestHelper helper) {
+        BlockPos boxCenter = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos distantOrigin = boxCenter.offset(500, 0, -500);
+        BlockPos expectedCorner = boxCenter.offset(2, 1, -2);
+        int radius = 2;
+        long maxBoxPositions = (long) (2 * radius + 1) * (2 * radius + 1) * 5L;
+
+        BlockPos[] found = new BlockPos[1];
+        VillageScanStats.ScanReport report = VillageScanStats.measure(() ->
+            found[0] = VillageScanRings.nearestInBox(distantOrigin, boxCenter, radius, 2, 2,
+                pos -> pos.equals(expectedCorner)));
+        helper.assertTrue(expectedCorner.equals(found[0]),
+            "Distant origin must still find the closest matching corner of the bounds box; got " + found[0]);
+        helper.assertTrue(report.blockPositions() > 0 && report.blockPositions() <= maxBoxPositions,
+            "Distant origin must scan only columns inside the box (<= " + maxBoxPositions + "), scanned "
+                + report.blockPositions());
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "structure_protection")
+    public static void minerAndLumberjackProtectVillageAndPlayerStructures(GameTestHelper helper) {
+        var level = helper.getLevel();
+        for (int x = 0; x <= 10; x++) {
+            for (int z = 0; z <= 6; z++) {
+                helper.setBlock(x, 0, z, Blocks.STONE);
+            }
+        }
+        Villager miner = helper.spawn(EntityType.VILLAGER, 5, 1, 5);
+        miner.setNoAi(true);
+
+        // Desert house wall: sandstone next to cut sandstone and an oak door must never be quarried.
+        helper.setBlock(1, 1, 1, Blocks.SANDSTONE);
+        helper.setBlock(2, 1, 1, Blocks.CUT_SANDSTONE);
+        helper.setBlock(1, 1, 2, Blocks.OAK_PLANKS);
+        BlockPos houseWall = helper.absolutePos(new BlockPos(1, 1, 1));
+        helper.assertTrue(!VillagerMining.isSafeMineTarget(level, miner, houseWall, level.getBlockState(houseWall)),
+            "Miners must never quarry sandstone belonging to a village or player structure.");
+
+        // Natural sandstone outcrop far from artificial structure blocks stays mineable, as does iron ore.
+        helper.setBlock(9, 1, 1, Blocks.SANDSTONE);
+        BlockPos naturalOutcrop = helper.absolutePos(new BlockPos(9, 1, 1));
+        helper.assertTrue(VillagerMining.isSafeMineTarget(level, miner, naturalOutcrop, level.getBlockState(naturalOutcrop)),
+            "Natural sandstone away from structure markers must remain quarryable.");
+        helper.setBlock(2, 1, 2, Blocks.IRON_ORE);
+        BlockPos exposedOre = helper.absolutePos(new BlockPos(2, 1, 2));
+        helper.assertTrue(VillagerMining.isSafeMineTarget(level, miner, exposedOre, level.getBlockState(exposedOre)),
+            "Real exposed ore veins must remain mineable.");
+
+        // Log cabin with player-placed persistent leaves must not be chopped as a tree.
+        helper.setBlock(1, 1, 4, Blocks.OAK_LOG);
+        helper.setBlock(1, 2, 4, Blocks.OAK_LOG);
+        helper.setBlock(1, 3, 4, Blocks.OAK_LOG);
+        BlockState persistentLeaf = Blocks.OAK_LEAVES.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT, true);
+        level.setBlock(helper.absolutePos(new BlockPos(1, 4, 4)), persistentLeaf, 3);
+        level.setBlock(helper.absolutePos(new BlockPos(2, 3, 4)), persistentLeaf, 3);
+        level.setBlock(helper.absolutePos(new BlockPos(0, 3, 4)), persistentLeaf, 3);
+        helper.assertTrue(!VillagerTreeWork.isTreeLog(level, helper.absolutePos(new BlockPos(1, 1, 4))),
+            "Logs surrounded only by player-placed persistent leaves must not be treated as a wild tree.");
+
+        // Natural tree with non-persistent leaves stays harvestable.
+        helper.setBlock(9, 1, 4, Blocks.OAK_LOG);
+        helper.setBlock(9, 2, 4, Blocks.OAK_LOG);
+        helper.setBlock(9, 3, 4, Blocks.OAK_LOG);
+        helper.setBlock(9, 4, 4, Blocks.OAK_LEAVES);
+        helper.setBlock(10, 3, 4, Blocks.OAK_LEAVES);
+        helper.setBlock(8, 3, 4, Blocks.OAK_LEAVES);
+        helper.assertTrue(VillagerTreeWork.isTreeLog(level, helper.absolutePos(new BlockPos(9, 1, 4))),
+            "A real tree with non-persistent leaves must still be recognized for lumber work.");
+
+        miner.discard();
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "elder_and_startup_fixes")
+    public static void elderNameplateCooldownOwnershipAndNonDesertStartupWorkCleanly(GameTestHelper helper) {
+        var level = helper.getLevel();
+        for (int x = 0; x <= 6; x++) {
+            for (int z = 0; z <= 6; z++) {
+                helper.setBlock(x, 0, z, Blocks.STONE);
+            }
+        }
+        Villager elder = helper.spawn(EntityType.VILLAGER, 2, 1, 2);
+        Villager neighbor = helper.spawn(EntityType.VILLAGER, 4, 1, 2);
+        elder.setNoAi(true);
+        neighbor.setNoAi(true);
+        BlockPos center = helper.absolutePos(new BlockPos(3, 1, 2));
+        elder.getBrain().setMemory(MemoryModuleType.HOME, GlobalPos.of(level.dimension(), center));
+        neighbor.getBrain().setMemory(MemoryModuleType.HOME, GlobalPos.of(level.dimension(), center));
+        List<Villager> residents = List.of(elder, neighbor);
+
+        // 1. Elder nameplate must not duplicate "Elder" when livingvillages.elder.name is already applied.
+        VillageElder.ensureElder(level, center, residents);
+        Villager elderVillager = VillageElder.isElder(elder) ? elder : neighbor;
+        VillagerNameplates.refreshNameplate(elderVillager);
+        String label = elderVillager.getCustomName() == null ? "" : elderVillager.getCustomName().getString();
+        int firstElder = label.indexOf("Elder");
+        int secondElder = firstElder < 0 ? -1 : label.indexOf("Elder", firstElder + 1);
+        helper.assertTrue(secondElder < 0,
+            "Elder nameplate must not duplicate the Elder title; got: " + label);
+
+        // 2. Elder server packet cooldown throttles rapid spam.
+        java.util.UUID spammer = java.util.UUID.randomUUID();
+        long now = level.getGameTime();
+        helper.assertTrue(VillageElder.allowPlayerAction(level, spammer, now),
+            "First elder action packet must be allowed.");
+        helper.assertTrue(!VillageElder.allowPlayerAction(level, spammer, now + 2L),
+            "Immediate duplicate elder action packet must be throttled.");
+        helper.assertTrue(VillageElder.allowPlayerAction(level, spammer, now + 10L),
+            "Elder action packet must be allowed again after cooldown expires.");
+
+        // 3. VillageRegistry distinguishes owned village chests from unowned player chests.
+        helper.setBlock(3, 1, 4, Blocks.CHEST);
+        helper.setBlock(5, 1, 4, Blocks.CHEST);
+        BlockPos villageChest = helper.absolutePos(new BlockPos(3, 1, 4));
+        BlockPos playerChest = helper.absolutePos(new BlockPos(5, 1, 4));
+        helper.assertTrue(!VillageRegistry.hasOwnedStorageAt(level, playerChest),
+            "An unclaimed chest must not be flagged as village-owned.");
+        helper.assertTrue(VillageRegistry.isStorageForVillage(level, center, villageChest)
+                && VillageRegistry.hasOwnedStorageAt(level, villageChest)
+                && !VillageRegistry.hasOwnedStorageAt(level, playerChest),
+            "Only registered village containers may trigger village-storage ownership checks.");
+
+        // 4. Non-desert startup status must never falsely claim desert starter kit and must expose coal deficits.
+        if (!level.getBiome(center).is(net.minecraft.tags.BiomeTags.HAS_VILLAGE_DESERT)) {
+            helper.setBlock(2, 1, 4, Blocks.CRAFTING_TABLE);
+            helper.setBlock(1, 1, 4, Blocks.FURNACE);
+            Container chest = (Container) level.getBlockEntity(villageChest);
+            chest.setItem(0, new ItemStack(Items.OAK_PLANKS, 64));
+            chest.setItem(1, new ItemStack(Items.OAK_PLANKS, 64));
+            chest.setItem(2, new ItemStack(Items.COBBLESTONE, 64));
+            chest.setItem(3, new ItemStack(Items.BREAD, 32));
+            chest.setItem(4, new ItemStack(Items.IRON_PICKAXE, 1));
+            chest.setItem(5, new ItemStack(Items.IRON_INGOT, 8));
+            chest.setChanged();
+            VillageResourcePlanner.invalidate(level, center);
+            String status = VillageIndustry.describeStartupStatus(level, center, residents);
+            helper.assertTrue(!status.contains("Пустынный старт"),
+                "A non-desert settlement must never report the desert starter kit message; got: " + status);
+            helper.assertTrue(status.contains("Дефицит: нет угля"),
+                "Fuel shortage hint must be reachable once storage and workbench exist; got: " + status);
+        }
+
+        elder.discard();
+        neighbor.discard();
         helper.succeed();
     }
 

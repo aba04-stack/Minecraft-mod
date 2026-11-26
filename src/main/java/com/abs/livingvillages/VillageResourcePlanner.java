@@ -243,26 +243,7 @@ public final class VillageResourcePlanner {
                     BlockPos pos = center.offset(dx, dy, dz);
                     scanned++;
                     if (!level.hasChunkAt(pos) || !level.getBlockState(pos).is(BlockTags.LOGS)) continue;
-                    int logs = 0;
-                    int leaves = 0;
-                    for (int ox = -2; ox <= 2 && logs < 3; ox++) {
-                        for (int oz = -2; oz <= 2 && logs < 3; oz++) {
-                            for (int oy = -2; oy <= 4 && logs < 3; oy++) {
-                                BlockPos check = pos.offset(ox, oy, oz);
-                                if (level.hasChunkAt(check) && level.getBlockState(check).is(BlockTags.LOGS)) logs++;
-                            }
-                        }
-                    }
-                    if (logs < 3) continue;
-                    for (int ox = -4; ox <= 4 && leaves < 3; ox++) {
-                        for (int oz = -4; oz <= 4 && leaves < 3; oz++) {
-                            for (int oy = -2; oy <= 6 && leaves < 3; oy++) {
-                                BlockPos check = pos.offset(ox, oy, oz);
-                                if (level.hasChunkAt(check) && level.getBlockState(check).is(BlockTags.LEAVES)) leaves++;
-                            }
-                        }
-                    }
-                    if (leaves >= 3) {
+                    if (VillagerTreeWork.isTreeLog(level, pos)) {
                         VillageScanStats.recordScan(scanned);
                         return true;
                     }

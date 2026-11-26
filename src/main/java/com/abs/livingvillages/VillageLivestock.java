@@ -956,12 +956,10 @@ public final class VillageLivestock {
             || !villageId.toString().equals(sheep.getPersistentData().getString(SHEEP_OWNER_KEY))
             || !isInsideVillagePen(level, center, sheep) || !sheep.readyForShearing()) return false;
         // 1.21.1 exposes Sheep.shear(SoundSource); it creates the vanilla drops.
-        // Apply the real shears' durability cost because the tool is carried in inventory, not equipped.
+        // Use ItemStack.hurtAndBreak so Unbreaking / Unbreakable components are honored properly.
         sheep.shear(SoundSource.NEUTRAL);
         if (sheep.isSheared()) {
-            int nextDamage = shears.getDamageValue() + 1;
-            if (nextDamage >= shears.getMaxDamage()) shears.shrink(1);
-            else shears.setDamageValue(nextDamage);
+            shears.hurtAndBreak(1, level, null, item -> {});
         }
         return sheep.isSheared();
     }
@@ -1385,17 +1383,7 @@ public final class VillageLivestock {
     }
 
     private static boolean hasHigherPriorityTask(CompoundTag data) {
-        return data.getBoolean("livingvillages_treework_active")
-            || data.getBoolean("livingvillages_treework_replant_active")
-            || data.getBoolean("livingvillages_mining_active")
-            || data.getBoolean("livingvillages_defense_has_route")
-            || data.getBoolean("livingvillages_logistics_active")
-            || data.getBoolean("livingvillages_industry_route_active")
-            || data.getBoolean(VillageCraftingJobs.ACTIVE_KEY)
-            || data.getBoolean(VillageBuilder.ACTIVE_KEY)
-            || data.getBoolean(VillageFarmBuilder.ACTIVE_KEY)
-            || data.getBoolean(VillagePopulation.ACTIVE_KEY)
-            || data.getBoolean("livingvillages_autonomy_target_active");
+        return VillagerTaskCoordinator.hasOtherWorkTask(data, VillagerTaskCoordinator.LIVESTOCK);
     }
 
     private static boolean isNightOrSleeping(ServerLevel level, Villager villager) {
@@ -1636,21 +1624,7 @@ public final class VillageLivestock {
 
     private static boolean isResidentAvailableForTransfer(Villager resident) {
         if (resident == null || !resident.isAlive() || resident.isBaby()) return false;
-        CompoundTag data = resident.getPersistentData();
-        return !data.getBoolean(VillageBuilder.ACTIVE_KEY)
-            && !data.getBoolean(VillageFarmBuilder.ACTIVE_KEY)
-            && !data.getBoolean(VillagePopulation.ACTIVE_KEY)
-            && !data.getBoolean(VillageCraftingJobs.ACTIVE_KEY)
-            && !data.getBoolean(ACTIVE_KEY)
-            && !data.getBoolean("livingvillages_logistics_active")
-            && !data.getBoolean("livingvillages_mining_active")
-            && !data.getBoolean("livingvillages_treework_active")
-            && !data.getBoolean("livingvillages_treework_replant_active")
-            && !data.getBoolean("livingvillages_defense_has_route")
-            && !data.getBoolean("livingvillages_industry_route_active")
-            && !data.getBoolean(VillagerAutonomy.HARVEST_ACTIVE_KEY)
-            && !data.getBoolean(VillagerAutonomy.HARVEST_CYCLE_KEY)
-            && !data.getBoolean(VillagerAutonomy.SEED_FETCH_ACTIVE_KEY);
+        return !VillagerTaskCoordinator.hasAnyWorkTask(resident.getPersistentData());
     }
 
     /** Transfers one real item from an idle resident so the specialist can use it. */

@@ -207,16 +207,7 @@ public final class VillagePopulation {
     }
 
     private static boolean hasOtherTask(CompoundTag data) {
-        return data.getBoolean("livingvillages_treework_active")
-            || data.getBoolean("livingvillages_treework_replant_active")
-            || data.getBoolean("livingvillages_mining_active")
-            || data.getBoolean("livingvillages_defense_has_route")
-            || data.getBoolean("livingvillages_autonomy_target_active")
-            || data.getBoolean("livingvillages_logistics_active")
-            || data.getBoolean("livingvillages_industry_route_active")
-            || data.getBoolean(VillageCraftingJobs.ACTIVE_KEY)
-            || data.getBoolean(VillageBuilder.ACTIVE_KEY)
-            || data.getBoolean(VillageFarmBuilder.ACTIVE_KEY);
+        return VillagerTaskCoordinator.hasOtherWorkTask(data, VillagerTaskCoordinator.POPULATION);
     }
 
     private static void startTrip(Villager courier, BlockPos center, Villager recipient, StorageTarget target, long now) {

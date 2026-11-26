@@ -381,10 +381,7 @@ public final class VillageIndustry {
             return false;
         }
         CompoundTag data = villager.getPersistentData();
-        return !data.getBoolean("livingvillages_treework_active")
-            && !data.getBoolean("livingvillages_treework_replant_active")
-            && !data.getBoolean("livingvillages_logistics_active")
-            && !data.getBoolean("livingvillages_autonomy_target_active");
+        return !VillagerTaskCoordinator.hasOtherWorkTask(data, VillagerTaskCoordinator.INDUSTRY_ROUTE);
     }
 
     private static boolean isPickaxe(ItemStack stack) {
@@ -734,15 +731,8 @@ public final class VillageIndustry {
     }
 
     private static boolean hasHigherPriorityTask(Villager villager) {
-        CompoundTag data = villager.getPersistentData();
-        return data.getBoolean("livingvillages_treework_active")
-            || data.getBoolean("livingvillages_treework_replant_active")
-            || data.getBoolean("livingvillages_mining_active")
-            || data.getBoolean("livingvillages_defense_has_route")
-            || data.getBoolean("livingvillages_autonomy_target_active")
-            || data.getBoolean(VillagePopulation.ACTIVE_KEY)
-            || data.getBoolean("livingvillages_logistics_active")
-            || data.getBoolean(VillageCraftingJobs.ACTIVE_KEY);
+        return VillagerTaskCoordinator.hasOtherWorkTask(
+            villager.getPersistentData(), VillagerTaskCoordinator.INDUSTRY_ROUTE);
     }
 
     /**
@@ -827,6 +817,11 @@ public final class VillageIndustry {
             storagePos = destination.pos();
             destinationContainer = destination.container();
         } else {
+            if (!level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) {
+                VillageRegistry.recordDiagnostic(level, center, "Старт",
+                    "Пустынный набор ждёт сундук (mobGriefing выключен)");
+                return false;
+            }
             BlockPos site = findBuildSiteNear(level, center, 6);
             if (site == null) {
                 VillageRegistry.recordDiagnostic(level, center, "Старт", "Пустынный набор ждёт безопасного места для первого склада");
@@ -947,13 +942,12 @@ public final class VillageIndustry {
             return "Старт: нужно взрослых жителей — " + adults + "/"
                 + LivingVillagesConfig.MINIMUM_VILLAGERS.get() + ".";
         }
-        if (LivingVillagesConfig.ENABLE_DESERT_STARTER_KIT.get()
+        boolean isDesertBiome = level.getBiome(center).is(BiomeTags.HAS_VILLAGE_DESERT);
+        if (isDesertBiome
+            && LivingVillagesConfig.ENABLE_DESERT_STARTER_KIT.get()
             && needsDesertStarterKit(VillageResourcePlanner.getPlan(level, center, residents))
             && !VillageRegistry.hasDesertStarterKit(level, center)) {
             return "Пустынный старт: готовится одноразовый склад с ресурсами, киркой и комплектом первой фермы.";
-        }
-        if (VillageRegistry.hasDesertStarterKit(level, center)) {
-            return "Стартовый запас пустынного поселения выдан один раз. Дальше жители добывают и производят ресурсы сами.";
         }
 
         int radius = LivingVillagesConfig.VILLAGE_RADIUS_BLOCKS.get();
@@ -990,6 +984,9 @@ public final class VillageIndustry {
         }
         if (plan.needsSaplings()) {
             return "Дефицит: нет саженцев — после вырубки лес не восстановится сам.";
+        }
+        if (VillageRegistry.hasDesertStarterKit(level, center)) {
+            return "Стартовый запас пустынного поселения выдан один раз. Дальше жители добывают и производят ресурсы сами.";
         }
         return "Старт: общий склад и верстак готовы; жители используют только настоящие ресурсы.";
     }

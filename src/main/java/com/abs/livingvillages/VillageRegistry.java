@@ -283,6 +283,12 @@ public final class VillageRegistry extends SavedData {
         registry.setDirty();
     }
 
+    /** True when this exact storage position is currently registered as owned by any village. */
+    public static boolean hasOwnedStorageAt(ServerLevel level, BlockPos storage) {
+        if (level == null || storage == null) return false;
+        return get(level).storageOwners.containsKey(storage.asLong());
+    }
+
     /** Claim a physical storage block for the persistent village selected around groupCenter. */
     public static boolean isStorageForVillage(ServerLevel level, BlockPos groupCenter, BlockPos storage) {
         if (storage == null || !level.hasChunkAt(storage)) return false;

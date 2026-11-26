@@ -75,10 +75,16 @@ public final class VillageAnimalAI {
         if (!TickBudgetModel.isScheduledThisTick(now, animal.getId(), ANIMAL_CHECK_INTERVAL)) {
             return;
         }
+        if (!VillageTickBudget.tryConsumeAiCheck(serverLevel)) {
+            return;
+        }
         evaluateAndApplyAnimalBehavior(animal, serverLevel, now);
     }
 
     public static void onAnimalDamaged(LivingDamageEvent.Post event) {
+        if (!LivingVillagesConfig.ENABLE_ANIMAL_BEHAVIOR.get()) {
+            return;
+        }
         if (!(event.getEntity() instanceof Animal victim) || victim.level().isClientSide()) {
             return;
         }
@@ -100,7 +106,9 @@ public final class VillageAnimalAI {
         if (child == null || parentA.level().isClientSide()) {
             return;
         }
-        registerOffspringFromParents(parentA, parentB, child, parentA.level().getGameTime());
+        if (LivingVillagesConfig.ENABLE_ANIMAL_BEHAVIOR.get()) {
+            registerOffspringFromParents(parentA, parentB, child, parentA.level().getGameTime());
+        }
         VillageLivestock.inheritSheepOwnership(parentA, parentB, child);
     }
 

@@ -107,8 +107,8 @@ assert "public static int collectPendingMaterials(Villager villager, ServerLevel
 assert "pickupDelayHasExpired(item));" in LOGISTICS, (
     "a courier must respect the vanilla pickup delay instead of stealing player-dropped items"
 )
-assert 'return probe.getShort("PickupDelay") <= 0;' in LOGISTICS, (
-    "ItemEntity keeps the delay private with no getter, so it is read from the entity save data"
+assert 'return !entity.hasPickUpDelay();' in LOGISTICS, (
+    "ItemEntity exposes hasPickUpDelay() directly without serializing a full CompoundTag per drop"
 )
 
 # 6. Roles/mining: a concrete coal or iron deficit releases and steers a miner.

@@ -1190,16 +1190,7 @@ public final class VillageBuilder {
     }
 
     private static boolean hasOtherActiveTask(CompoundTag data) {
-        return data.getBoolean("livingvillages_treework_active")
-            || data.getBoolean("livingvillages_treework_replant_active")
-            || data.getBoolean("livingvillages_mining_active")
-            || data.getBoolean("livingvillages_defense_has_route")
-            || data.getBoolean("livingvillages_autonomy_target_active")
-            || data.getBoolean(VillagePopulation.ACTIVE_KEY)
-            || data.getBoolean("livingvillages_logistics_active")
-            || data.getBoolean(VillageCraftingJobs.ACTIVE_KEY)
-            || data.getBoolean(VillageFarmBuilder.ACTIVE_KEY)
-            || data.getBoolean(VillageLivestock.ACTIVE_KEY);
+        return VillagerTaskCoordinator.hasOtherWorkTask(data, VillagerTaskCoordinator.BUILDER);
     }
 
     private static Item getPlankItem(CompoundTag data) {

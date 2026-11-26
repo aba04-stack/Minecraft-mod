@@ -44,17 +44,33 @@ public final class VillageItemTransfers {
             ItemStack taken = source.removeItem(slot, take);
             if (taken.isEmpty()) continue;
             touched = true;
-            remaining -= taken.getCount();
             int carried = taken.getCount();
             // insertReal only uses Container primitives, so the same code works for a villager's
             // SimpleContainer and for a chest, barrel or dispenser.
             ItemStack rejected = insertReal(destination, taken);
             int accepted = rejected.isEmpty() ? carried : carried - rejected.getCount();
             movedTotal += accepted;
+            remaining -= accepted;
             if (rejected.isEmpty()) continue;
-            // The destination is full: the same real stack goes back, keeping damage and components.
-            ItemStack stillOut = insertReal(source, rejected);
-            if (!stillOut.isEmpty() && dropOwner != null) dropOwner.spawnAtLocation(stillOut);
+            // Restore rejected items to the original slot first so they never jump ahead into a
+            // later slot and get re-examined in the same pass.
+            ItemStack slotNow = source.getItem(slot);
+            if (slotNow.isEmpty() && source.canPlaceItem(slot, rejected)) {
+                source.setItem(slot, rejected);
+                rejected = ItemStack.EMPTY;
+            } else if (!slotNow.isEmpty() && ItemStack.isSameItemSameComponents(slotNow, rejected)) {
+                int room = Math.min(slotNow.getMaxStackSize(), source.getMaxStackSize()) - slotNow.getCount();
+                int restore = Math.min(Math.max(0, room), rejected.getCount());
+                if (restore > 0) {
+                    slotNow.grow(restore);
+                    rejected.shrink(restore);
+                }
+            }
+            if (!rejected.isEmpty()) {
+                // The destination is full: the same real stack goes back, keeping damage and components.
+                ItemStack stillOut = insertReal(source, rejected);
+                if (!stillOut.isEmpty() && dropOwner != null) dropOwner.spawnAtLocation(stillOut);
+            }
         }
         if (touched) {
             source.setChanged();

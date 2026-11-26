@@ -970,17 +970,7 @@ public final class VillageFarmBuilder {
     }
 
     private static boolean hasOtherTask(CompoundTag data) {
-        return data.getBoolean("livingvillages_treework_active")
-            || data.getBoolean("livingvillages_treework_replant_active")
-            || data.getBoolean("livingvillages_mining_active")
-            || data.getBoolean("livingvillages_defense_has_route")
-            || data.getBoolean("livingvillages_autonomy_target_active")
-            || data.getBoolean("livingvillages_logistics_active")
-            || data.getBoolean("livingvillages_industry_route_active")
-            || data.getBoolean(VillagePopulation.ACTIVE_KEY)
-            || data.getBoolean(VillageCraftingJobs.ACTIVE_KEY)
-            || data.getBoolean(VillageBuilder.ACTIVE_KEY)
-            || data.getBoolean(ACTIVE_KEY);
+        return VillagerTaskCoordinator.hasAnyWorkTask(data);
     }
 
     private static boolean isDaytime(ServerLevel level) {

@@ -87,7 +87,10 @@ public final class VillageWorkOrders extends SavedData {
         VillageWorkOrders board = get(level);
         List<VillageWorkOrderModel.Order> orders =
             board.ordersByVillage.computeIfAbsent(villageId, ignored -> new ArrayList<>());
-        if (board.reconcileOrders(orders, nowTick)) board.setDirty();
+        if (board.reconcileOrders(orders, nowTick)) {
+            board.setDirty();
+            invalidateMaterialDemandCache(level, villageId);
+        }
         for (int i = 0; i < orders.size(); i++) {
             VillageWorkOrderModel.Order order = orders.get(i);
             if (!order.isTerminal() && order.kind().equals(kind) && order.dedupeKey().equals(dedupeKey)) {
@@ -231,7 +234,10 @@ public final class VillageWorkOrders extends SavedData {
         VillageWorkOrders board = get(level);
         List<VillageWorkOrderModel.Order> orders = board.ordersByVillage.get(villageId);
         if (orders == null) return List.of();
-        if (board.reconcileOrders(orders, nowTick)) board.setDirty();
+        if (board.reconcileOrders(orders, nowTick)) {
+            board.setDirty();
+            invalidateMaterialDemandCache(level, villageId);
+        }
         return orders.stream()
             .sorted(Comparator.comparingInt(VillageWorkOrderModel.Order::priority).reversed()
                 .thenComparingLong(VillageWorkOrderModel.Order::createdTick)
@@ -251,7 +257,10 @@ public final class VillageWorkOrders extends SavedData {
         VillageWorkOrders board = get(level);
         List<VillageWorkOrderModel.Order> orders = board.ordersByVillage.get(villageId);
         if (orders == null) return null;
-        if (board.reconcileOrders(orders, nowTick)) board.setDirty();
+        if (board.reconcileOrders(orders, nowTick)) {
+            board.setDirty();
+            invalidateMaterialDemandCache(level, villageId);
+        }
         return board.findIn(orders, orderId);
     }
 
@@ -326,12 +335,21 @@ public final class VillageWorkOrders extends SavedData {
     }
 
     /**
-     * Computes real pickup inputs for pending work orders. Plank requirements are translated
+     * Computes real pickup deficits for pending work orders. Plank requirements are translated
      * to matching logs because the existing industry consumes one log to make four planks.
-     * Storage, all resident inventories, and loose drops inside this village are counted once.
+     * Loose ground drops are intentionally excluded here so couriers actually pick them up
+     * instead of treating uncollected ground drops as already stocked.
      * Returns null when there is no materialized pending demand (legacy stockpiling fallback).
      */
     public static Map<String, Integer> pendingMaterialPickupDeficits(ServerLevel level, BlockPos center) {
+        return pendingMaterialDeficits(level, center, false);
+    }
+
+    private static Map<String, Integer> pendingMaterialDeficits(
+        ServerLevel level,
+        BlockPos center,
+        boolean includeGroundDrops
+    ) {
         if (level == null || center == null) return null;
         UUID villageId = VillageRegistry.villageId(level, center);
         if (villageId == null) return null;
@@ -381,8 +399,8 @@ public final class VillageWorkOrders extends SavedData {
 
         if (cached.wantedIds().isEmpty()) return null;
 
-        // Recount carried items and loose drops every query. This changes immediately as one
-        // courier picks up a drop or another courier takes over a delivery route.
+        // Recount carried items (and optionally loose drops for extraction/harvest throttling)
+        // every query so newly picked-up stacks update demand immediately.
         Map<String, Integer> carriedOrDropped = new HashMap<>();
         for (Villager resident : VillageArea.findVillagers(level, center)) {
             CompoundTag data = resident.getPersistentData();
@@ -402,14 +420,16 @@ public final class VillageWorkOrders extends SavedData {
             }
         }
 
-        int radius = Math.max(8, Math.min(32, LivingVillagesConfig.RESOURCE_CHEST_RADIUS_BLOCKS.get()));
-        AABB itemArea = new AABB(center).inflate(radius, 16.0D, radius);
-        for (ItemEntity entity : level.getEntitiesOfClass(ItemEntity.class, itemArea, ItemEntity::isAlive)) {
-            if (!VillageArea.isBlockInResidentGroup(level, center, entity.blockPosition())) continue;
-            ItemStack stack = entity.getItem();
-            if (stack.isEmpty()) continue;
-            String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-            if (cached.wantedIds().contains(itemId)) carriedOrDropped.merge(itemId, stack.getCount(), Integer::sum);
+        if (includeGroundDrops) {
+            int radius = Math.max(8, Math.min(32, LivingVillagesConfig.RESOURCE_CHEST_RADIUS_BLOCKS.get()));
+            AABB itemArea = new AABB(center).inflate(radius, 16.0D, radius);
+            for (ItemEntity entity : level.getEntitiesOfClass(ItemEntity.class, itemArea, ItemEntity::isAlive)) {
+                if (!VillageArea.isBlockInResidentGroup(level, center, entity.blockPosition())) continue;
+                ItemStack stack = entity.getItem();
+                if (stack.isEmpty()) continue;
+                String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+                if (cached.wantedIds().contains(itemId)) carriedOrDropped.merge(itemId, stack.getCount(), Integer::sum);
+            }
         }
 
         Map<String, Integer> deficits = new HashMap<>();
@@ -449,7 +469,7 @@ public final class VillageWorkOrders extends SavedData {
 
     /** Returns the matching log type required by the highest-priority pending plank order. */
     public static Item pendingWoodLogItem(ServerLevel level, BlockPos center) {
-        Map<String, Integer> deficits = pendingMaterialPickupDeficits(level, center);
+        Map<String, Integer> deficits = pendingMaterialDeficits(level, center, true);
         if (deficits == null) return Items.AIR;
         for (VillageWorkOrderModel.Order order : list(level, center, level.getGameTime())) {
             if (order.state() != VillageWorkOrderModel.OPEN
@@ -468,7 +488,7 @@ public final class VillageWorkOrders extends SavedData {
 
     /** A miner may quarry only the specific natural material currently missing from a pending bill. */
     public static Item pendingQuarryOutputItem(ServerLevel level, BlockPos center) {
-        Map<String, Integer> deficits = pendingMaterialPickupDeficits(level, center);
+        Map<String, Integer> deficits = pendingMaterialDeficits(level, center, true);
         if (deficits == null) return Items.AIR;
         for (VillageWorkOrderModel.Order order : list(level, center, level.getGameTime())) {
             if (order.state() != VillageWorkOrderModel.OPEN
@@ -604,6 +624,7 @@ public final class VillageWorkOrders extends SavedData {
             if (updated == null) return false;
             orders.set(i, updated);
             board.setDirty();
+            invalidateMaterialDemandCache(level, order.villageId());
             replacement.getPersistentData().putString(ORDER_ID_KEY, updated.id().toString());
             return true;
         }
@@ -629,7 +650,8 @@ public final class VillageWorkOrders extends SavedData {
             return false;
         }
         VillageWorkOrders board = get(level);
-        for (List<VillageWorkOrderModel.Order> orders : board.ordersByVillage.values()) {
+        for (Map.Entry<UUID, List<VillageWorkOrderModel.Order>> villageEntry : board.ordersByVillage.entrySet()) {
+            List<VillageWorkOrderModel.Order> orders = villageEntry.getValue();
             for (int i = 0; i < orders.size(); i++) {
                 VillageWorkOrderModel.Order current = orders.get(i);
                 if (!current.id().equals(orderId) || !worker.getUUID().equals(current.workerId())) continue;
@@ -638,6 +660,7 @@ public final class VillageWorkOrders extends SavedData {
                 if (updated == null) return false;
                 orders.set(i, updated);
                 board.setDirty();
+                invalidateMaterialDemandCache(level, villageEntry.getKey());
                 data.remove(ORDER_ID_KEY);
                 return true;
             }

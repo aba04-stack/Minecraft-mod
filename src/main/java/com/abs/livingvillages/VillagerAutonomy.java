@@ -95,14 +95,12 @@ public final class VillagerAutonomy {
         }
 
         CompoundTag data = villager.getPersistentData();
-        if (data.getBoolean(VillageFarmBuilder.ACTIVE_KEY)
-            || data.getBoolean(VillageBuilder.ACTIVE_KEY)
-            || data.getBoolean(VillageCraftingJobs.ACTIVE_KEY)
-            || data.getBoolean(VillagePopulation.ACTIVE_KEY)
-            || data.getBoolean("livingvillages_treework_active")
-            || data.getBoolean("livingvillages_treework_replant_active")
-            || data.getBoolean("livingvillages_mining_active")
-            || data.getBoolean("livingvillages_logistics_active")) return;
+        if (VillagerTaskCoordinator.hasOtherWorkTask(
+            data,
+            VillagerTaskCoordinator.AUTONOMY_DEPOSIT,
+            VillagerTaskCoordinator.AUTONOMY_HARVEST,
+            VillagerTaskCoordinator.AUTONOMY_HARVEST_CYCLE,
+            VillagerTaskCoordinator.AUTONOMY_SEED_FETCH)) return;
         if (!LivingVillagesConfig.ENABLE_AUTONOMOUS_DEVELOPMENT.get()
             || !LivingVillagesConfig.ENABLE_FARMER_STOCKPILING.get()) {
             if (data.getBoolean(TARGET_ACTIVE)) {

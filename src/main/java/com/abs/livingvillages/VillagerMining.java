@@ -5,6 +5,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -517,7 +518,7 @@ public final class VillagerMining {
         return ORES.contains(state.getBlock());
     }
 
-    private static boolean isSafeMineTarget(ServerLevel level, Villager villager, BlockPos pos, BlockState state) {
+    static boolean isSafeMineTarget(ServerLevel level, Villager villager, BlockPos pos, BlockState state) {
         if (!level.hasChunkAt(pos) || state.isAir() || state.getDestroySpeed(level, pos) < 0.0F
             || state.hasBlockEntity() || !level.getFluidState(pos).isEmpty()) return false;
         if (pos.getY() < villager.blockPosition().getY() - 20
@@ -538,9 +539,65 @@ public final class VillagerMining {
             for (Direction direction : Direction.values()) {
                 if (level.getFluidState(pos.relative(direction)).is(FluidTags.LAVA)) return false;
             }
+            // Protect village buildings and player structures when quarrying stone/cobblestone/sandstone.
+            if (!isOre(state) && isNearArtificialStructure(level, pos)) {
+                return false;
+            }
             return true;
         }
         return false;
+    }
+
+    /**
+     * Rejects non-ore stone/sandstone/cobblestone blocks that belong to or support village houses
+     * and player structures, while leaving natural stone hillsides, cliffs, and outcrops mineable.
+     */
+    static boolean isNearArtificialStructure(ServerLevel level, BlockPos pos) {
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                for (int dy = -1; dy <= 2; dy++) {
+                    if (dx == 0 && dy == 0 && dz == 0) continue;
+                    BlockPos check = pos.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(check)) continue;
+                    BlockState neighbor = level.getBlockState(check);
+                    if (isStructureMarkerBlock(neighbor)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isStructureMarkerBlock(BlockState state) {
+        if (state.isAir()) return false;
+        return state.hasBlockEntity()
+            || state.is(BlockTags.DOORS)
+            || state.is(BlockTags.BEDS)
+            || state.is(BlockTags.PLANKS)
+            || state.is(BlockTags.FENCES)
+            || state.is(BlockTags.FENCE_GATES)
+            || state.is(BlockTags.WALLS)
+            || state.is(BlockTags.STAIRS)
+            || state.is(BlockTags.SLABS)
+            || state.is(BlockTags.WOOL)
+            || state.is(BlockTags.WOOL_CARPETS)
+            || state.is(BlockTags.TRAPDOORS)
+            || state.is(BlockTags.WOODEN_PRESSURE_PLATES)
+            || state.is(BlockTags.BUTTONS)
+            || state.is(Blocks.GLASS)
+            || state.is(Blocks.GLASS_PANE)
+            || state.is(Blocks.CUT_SANDSTONE)
+            || state.is(Blocks.CHISELED_SANDSTONE)
+            || state.is(Blocks.SMOOTH_SANDSTONE)
+            || state.is(Blocks.CUT_RED_SANDSTONE)
+            || state.is(Blocks.CHISELED_RED_SANDSTONE)
+            || state.is(Blocks.SMOOTH_RED_SANDSTONE)
+            || state.is(Blocks.CRAFTING_TABLE)
+            || state.is(Blocks.COMPOSTER)
+            || state.is(Blocks.TORCH)
+            || state.is(Blocks.WALL_TORCH)
+            || state.is(Blocks.LANTERN)
+            || state.is(Blocks.FARMLAND)
+            || state.is(Blocks.DIRT_PATH);
     }
 
     private static boolean toolCanMine(ItemStack tool, BlockState state) {

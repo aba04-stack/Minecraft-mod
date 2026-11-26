@@ -81,7 +81,7 @@ public final class LivingVillagesConfig {
         SCAN_INTERVAL_SECONDS = builder
             .comment("Как часто планировщик проверяет активные поселения, в секундах.")
             .translation("livingvillages.config.scan_interval_seconds")
-            .defineInRange("scan_interval_seconds", 15, 15, 600);
+            .defineInRange("scan_interval_seconds", 10, 5, 600);
 
         VILLAGE_RADIUS_BLOCKS = builder
             .comment("Радиус поиска жителей, кроватей и готовых построек, в блоках.")

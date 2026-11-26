@@ -155,8 +155,9 @@ public final class VillagerRoles {
                 default -> true;
             };
 
-            boolean missingRequiredTool = (ROLE_MINER.equals(role) && availablePickaxes == 0)
-                || (ROLE_GUARD.equals(role) && availableSwords == 0);
+            boolean taskActive = roleTaskActive(villager, role);
+            boolean missingRequiredTool = ((ROLE_MINER.equals(role) && availablePickaxes == 0)
+                || (ROLE_GUARD.equals(role) && availableSwords == 0)) && !taskActive;
             boolean builderNoLongerNeeded = ROLE_BUILDER.equals(role) && !activeBuilderProject && !builderNeeded;
             boolean tenureElapsed = now - data.getLong(ROLE_ASSIGNED_TICK_KEY)
                 >= com.abs.livingvillages.domain.SettlementSimulationModel.MIN_ROLE_TENURE_TICKS;
@@ -164,7 +165,7 @@ public final class VillagerRoles {
                 || (ROLE_FARMER.equals(role) && excessFarmers > 0)
                 || (ROLE_MINER.equals(role) && excessMiners > 0)
                 || (ROLE_HERDER.equals(role) && excessHerders > 0);
-            boolean mayRotate = surplusRole && tenureElapsed && !roleTaskActive(villager, role);
+            boolean mayRotate = surplusRole && tenureElapsed && !taskActive;
 
             if (roleDisabled || missingRequiredTool || builderNoLongerNeeded || mayRotate) {
                 releaseRole(villager);
@@ -227,19 +228,7 @@ public final class VillagerRoles {
             if (!isEligibleAutonomousAdult(villager) || VillageElder.isElder(villager)) continue;
             var data = villager.getPersistentData();
             if (!data.getString(ROLE_KEY).isEmpty()) continue;
-            if (data.getBoolean(TREE_TASK_ACTIVE) || data.getBoolean(REPLANT_TASK_ACTIVE)
-                || data.getBoolean("livingvillages_logistics_active")
-                || data.getBoolean(VillagePopulation.ACTIVE_KEY)
-                || data.getBoolean(VillageFarmBuilder.ACTIVE_KEY)
-                || data.getBoolean(VillageBuilder.ACTIVE_KEY)
-                || data.getBoolean(VillageCraftingJobs.ACTIVE_KEY)
-                || data.getBoolean(VillagerAutonomy.HARVEST_ACTIVE_KEY)
-                || data.getBoolean(VillagerAutonomy.HARVEST_CYCLE_KEY)
-                || data.getBoolean(VillagerAutonomy.SEED_FETCH_ACTIVE_KEY)
-                || data.getBoolean("livingvillages_mining_active")
-                || data.getBoolean("livingvillages_defense_has_route")
-                || data.getBoolean("livingvillages_industry_route_active")
-                || data.getBoolean(VillageLivestock.ACTIVE_KEY)) continue;
+            if (VillagerTaskCoordinator.hasAnyWorkTask(data)) continue;
             candidates.add(villager);
         }
         candidates.sort(Comparator.comparing(v -> v.getUUID().toString()));
@@ -370,7 +359,9 @@ public final class VillagerRoles {
     private static boolean roleTaskActive(Villager villager, String role) {
         var data = villager.getPersistentData();
         return switch (role) {
-            case ROLE_MINER -> data.getBoolean("livingvillages_mining_active");
+            case ROLE_MINER -> data.getBoolean("livingvillages_mining_active")
+                || data.getBoolean(VillagerTaskCoordinator.CAVE_RETURNING)
+                || data.getBoolean(VillagerTaskCoordinator.CAVE_SCOUT);
             case ROLE_GUARD -> data.getBoolean("livingvillages_defense_has_route");
             case ROLE_CRAFTSMAN -> data.getBoolean(VillageCraftingJobs.ACTIVE_KEY)
                 || data.getBoolean("livingvillages_industry_route_active");

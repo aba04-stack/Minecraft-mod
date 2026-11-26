@@ -34,8 +34,11 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.WeakHashMap;
 
 /**
  * The village elder is an ordinary vanilla villager with a persistent leadership marker.
@@ -69,6 +72,8 @@ public final class VillageElder {
     private static final int ACTION_BALANCED_PRIORITY = 5;
     private static final int INTERACTION_RADIUS_SQR = 64;
     private static final int FOOD_POINTS_PER_BREAD = 4;
+    private static final long ACTION_COOLDOWN_TICKS = 10L;
+    private static final Map<ServerLevel, Map<UUID, Long>> LAST_ACTION_TICK = new WeakHashMap<>();
 
     private VillageElder() {}
 
@@ -158,14 +163,7 @@ public final class VillageElder {
     }
 
     private static boolean hasOtherTask(Villager villager) {
-        var data = villager.getPersistentData();
-        return data.getBoolean(VillageBuilder.ACTIVE_KEY)
-            || data.getBoolean(VillageFarmBuilder.ACTIVE_KEY)
-            || data.getBoolean(VillageCraftingJobs.ACTIVE_KEY)
-            || data.getBoolean(VillagePopulation.ACTIVE_KEY)
-            || data.getBoolean("livingvillages_treework_active")
-            || data.getBoolean("livingvillages_mining_active")
-            || data.getBoolean("livingvillages_defense_has_route");
+        return VillagerTaskCoordinator.hasAnyWorkTask(villager.getPersistentData());
     }
 
     private static void appoint(Villager villager) {
@@ -283,13 +281,15 @@ public final class VillageElder {
 
     private static void handleActionOnServer(ElderAction action, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player)) return;
+        ServerLevel level = player.serverLevel();
+        if (!allowPlayerAction(level, player.getUUID(), level.getGameTime())) return;
         UUID uuid;
         try {
             uuid = UUID.fromString(action.elderUuid());
         } catch (IllegalArgumentException exception) {
             return;
         }
-        Entity entity = player.serverLevel().getEntity(uuid);
+        Entity entity = level.getEntity(uuid);
         if (!LivingVillagesConfig.ENABLE_VILLAGE_ELDER.get()
             || !(entity instanceof Villager elder) || !elder.isAlive() || !isElder(elder)
             || player.distanceToSqr(elder) > INTERACTION_RADIUS_SQR) return;
@@ -298,6 +298,21 @@ public final class VillageElder {
         String notice = applyElderAction(elder, action.action());
         if (notice == null) return;
         sendPanel(player, elder, notice);
+    }
+
+    /** Per-player packet throttle so rapid client clicks cannot spam full-village elder scans. */
+    static boolean allowPlayerAction(ServerLevel level, UUID playerId, long nowTick) {
+        if (level == null || playerId == null) return false;
+        Map<UUID, Long> perPlayer = LAST_ACTION_TICK.computeIfAbsent(level, ignored -> new HashMap<>());
+        Long previous = perPlayer.get(playerId);
+        if (previous != null && nowTick - previous >= 0L && nowTick - previous < ACTION_COOLDOWN_TICKS) {
+            return false;
+        }
+        perPlayer.put(playerId, nowTick);
+        if (perPlayer.size() > 128) {
+            perPlayer.entrySet().removeIf(entry -> nowTick - entry.getValue() > 1200L);
+        }
+        return true;
     }
 
     public static String applyElderAction(Villager elder, int actionCode) {

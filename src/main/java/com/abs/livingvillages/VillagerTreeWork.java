@@ -22,6 +22,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -144,8 +145,9 @@ public final class VillagerTreeWork {
             return;
         }
 
-        // Do not interrupt active farmer storage trips or emergency vanilla states (sleeping/trading/panic).
-        if (data.getBoolean("livingvillages_autonomy_target_active")
+        // Do not interrupt active work tasks or emergency vanilla states (sleeping/trading/panic).
+        if (VillagerTaskCoordinator.hasOtherWorkTask(
+                data, VillagerTaskCoordinator.TREE_WORK, VillagerTaskCoordinator.TREE_REPLANT)
             || VillagerRoles.shouldYieldToVanillaVillagerAi(villager)) {
             data.putLong(NEXT_SEARCH, now + 40L);
             return;
@@ -203,14 +205,8 @@ public final class VillagerTreeWork {
                 || VillagerRoles.isLumberjack(villager)
                 || (VillagerRoles.ROLE_BUILDER.equals(role) && !VillageBuilder.isProjectActive(villager))
                 || (VillagerRoles.ROLE_CRAFTSMAN.equals(role) && !VillageCraftingJobs.isBusy(villager)))
-            && !data.getBoolean(VillagePopulation.ACTIVE_KEY)
-            && !data.getBoolean(VillageBuilder.ACTIVE_KEY)
-            && !data.getBoolean(VillageFarmBuilder.ACTIVE_KEY)
-            && !data.getBoolean(VillageCraftingJobs.ACTIVE_KEY)
-            && !data.getBoolean("livingvillages_logistics_active")
-            && !data.getBoolean(VillagerAutonomy.SEED_FETCH_ACTIVE_KEY)
-            && !data.getBoolean("livingvillages_mining_active")
-            && !data.getBoolean("livingvillages_defense_has_route");
+            && !VillagerTaskCoordinator.hasOtherWorkTask(
+                data, VillagerTaskCoordinator.TREE_WORK, VillagerTaskCoordinator.TREE_REPLANT);
         return roleAllowsForestWork
             && !(LivingVillagesConfig.ENABLE_MINER_ROLE.get() && VillagerRoles.isMiner(villager))
             && !(LivingVillagesConfig.ENABLE_VILLAGE_GUARDS.get() && VillagerRoles.isGuard(villager));
@@ -309,9 +305,23 @@ public final class VillagerTreeWork {
         return horizontalX * horizontalX + horizontalZ * horizontalZ <= 16 && vertical <= 8;
     }
 
-    /** Requires a small cluster of logs and nearby leaves so isolated logs/building beams are usually ignored. */
-    private static boolean isTreeLog(ServerLevel level, BlockPos pos) {
+    /**
+     * Requires a small cluster of logs and nearby natural (non-persistent) leaves, and rejects logs
+     * attached to obvious building fixtures so player cabins and village timber walls stay intact.
+     */
+    static boolean isTreeLog(ServerLevel level, BlockPos pos) {
         if (!level.hasChunkAt(pos) || !level.getBlockState(pos).is(BlockTags.LOGS)) return false;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    if (dx == 0 && dy == 0 && dz == 0) continue;
+                    BlockPos check = pos.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(check)) continue;
+                    BlockState neighbor = level.getBlockState(check);
+                    if (isArtificialBuildingFixture(neighbor)) return false;
+                }
+            }
+        }
         int logs = 0;
         for (int dx = -2; dx <= 2 && logs < 3; dx++) {
             for (int dz = -2; dz <= 2 && logs < 3; dz++) {
@@ -327,11 +337,36 @@ public final class VillagerTreeWork {
             for (int dz = -4; dz <= 4 && leaves < 3; dz++) {
                 for (int dy = -2; dy <= 6 && leaves < 3; dy++) {
                     BlockPos check = pos.offset(dx, dy, dz);
-                    if (level.hasChunkAt(check) && level.getBlockState(check).is(BlockTags.LEAVES)) leaves++;
+                    if (!level.hasChunkAt(check)) continue;
+                    BlockState leafState = level.getBlockState(check);
+                    if (leafState.is(BlockTags.LEAVES)
+                        && (!leafState.hasProperty(LeavesBlock.PERSISTENT)
+                            || !leafState.getValue(LeavesBlock.PERSISTENT))) {
+                        leaves++;
+                    }
                 }
             }
         }
         return leaves >= 3;
+    }
+
+    private static boolean isArtificialBuildingFixture(BlockState state) {
+        return state.hasBlockEntity()
+            || state.is(BlockTags.DOORS)
+            || state.is(BlockTags.BEDS)
+            || state.is(BlockTags.TRAPDOORS)
+            || state.is(Blocks.CHEST)
+            || state.is(Blocks.TRAPPED_CHEST)
+            || state.is(Blocks.BARREL)
+            || state.is(Blocks.CRAFTING_TABLE)
+            || state.is(Blocks.FURNACE)
+            || state.is(Blocks.BLAST_FURNACE)
+            || state.is(Blocks.SMOKER)
+            || state.is(Blocks.GLASS)
+            || state.is(Blocks.GLASS_PANE)
+            || state.is(Blocks.TORCH)
+            || state.is(Blocks.WALL_TORCH)
+            || state.is(Blocks.LANTERN);
     }
 
     /**

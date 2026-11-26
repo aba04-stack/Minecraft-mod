@@ -227,16 +227,9 @@ public final class VillageLogistics {
      * Respects the vanilla pickup delay: a player gets 40 ticks to take a dropped stack back, and this
      * mod's own food handoff delays its drops by 10 ticks. A courier must wait its turn like everybody
      * else, otherwise loose resources vanish from under the player's cursor.
-     *
-     * <p>{@code ItemEntity} keeps the delay in a private field and these mappings publish no getter for
-     * it (only {@code setPickUpDelay}/{@code setNoPickUpDelay}), so the value is read from the entity's
-     * own save data, where vanilla writes it under {@code PickupDelay}. The probe costs one small
-     * compound tag per candidate drop and never touches the world.</p>
      */
     private static boolean pickupDelayHasExpired(ItemEntity entity) {
-        CompoundTag probe = new CompoundTag();
-        entity.saveWithoutId(probe);
-        return probe.getShort("PickupDelay") <= 0;
+        return !entity.hasPickUpDelay();
     }
 
     /**
@@ -410,17 +403,7 @@ public final class VillageLogistics {
     }
 
     private static boolean hasHigherPriorityTask(CompoundTag data) {
-        return data.getBoolean("livingvillages_treework_active")
-            || data.getBoolean("livingvillages_treework_replant_active")
-            || data.getBoolean("livingvillages_mining_active")
-            || data.getBoolean("livingvillages_defense_has_route")
-            || data.getBoolean("livingvillages_autonomy_target_active")
-            || data.getBoolean(VillagePopulation.ACTIVE_KEY)
-            || data.getBoolean(VillagerAutonomy.SEED_FETCH_ACTIVE_KEY)
-            || data.getBoolean("livingvillages_industry_route_active")
-            || data.getBoolean(VillageCraftingJobs.ACTIVE_KEY)
-            || data.getBoolean(VillageFarmBuilder.ACTIVE_KEY)
-            || data.getBoolean(VillageLivestock.ACTIVE_KEY);
+        return VillagerTaskCoordinator.hasOtherWorkTask(data, VillagerTaskCoordinator.LOGISTICS);
     }
 
     private static boolean isNight(ServerLevel level) {

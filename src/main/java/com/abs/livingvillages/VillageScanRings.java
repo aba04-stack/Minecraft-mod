@@ -111,31 +111,85 @@ final class VillageScanRings {
     static BlockPos nearestInBox(BlockPos origin, BlockPos boundsCenter, int boundsRadius,
                                  int downReach, int upReach, Predicate<BlockPos> accept) {
         if (origin == null || boundsCenter == null || accept == null || boundsRadius < 0) return null;
+        int ox = origin.getX();
+        int oz = origin.getZ();
+        int cx = boundsCenter.getX();
+        int cz = boundsCenter.getZ();
+        int minX = cx - boundsRadius;
+        int maxX = cx + boundsRadius;
+        int minZ = cz - boundsRadius;
+        int maxZ = cz + boundsRadius;
         int minY = boundsCenter.getY() - downReach;
         int maxY = boundsCenter.getY() + upReach;
-        // Far enough to reach every column of the box even when the worker stands outside it.
+        // Far enough to reach every column of the box even when the worker stands outside it,
+        // while starting at the first ring that intersects the box and clipping each perimeter edge
+        // to [minX..maxX] x [minZ..maxZ] so a distant origin never iterates empty rings.
+        int offset = Math.max(Math.abs(origin.getX() - boundsCenter.getX()),
+            Math.abs(origin.getZ() - boundsCenter.getZ()));
+        int minRing = Math.max(0, offset - boundsRadius);
         int reach = boundsRadius + Math.max(Math.abs(origin.getX() - boundsCenter.getX()),
             Math.abs(origin.getZ() - boundsCenter.getZ()));
         int[] scanned = new int[1];
-        BlockPos[] found = new BlockPos[1];
-        walk(reach, (dx, dz) -> {
-            int x = origin.getX() + dx;
-            int z = origin.getZ() + dz;
-            if (Math.max(Math.abs(x - boundsCenter.getX()), Math.abs(z - boundsCenter.getZ())) > boundsRadius) {
-                return false;
+        BlockPos found = null;
+        outer:
+        for (int ring = minRing; ring <= reach; ring++) {
+            if (ring == 0) {
+                found = scanColumnInBox(ox, oz, boundsCenter, boundsRadius, minY, maxY, accept, scanned);
+                if (found != null) break;
+                continue;
             }
-            for (int y = minY; y <= maxY; y++) {
-                BlockPos pos = new BlockPos(x, y, z);
-                scanned[0]++;
-                if (accept.test(pos)) {
-                    found[0] = pos.immutable();
-                    return true;
+            int xStart = Math.max(ox - ring, minX);
+            int xEnd = Math.min(ox + ring, maxX);
+            if (xStart <= xEnd) {
+                int zTop = oz - ring;
+                if (zTop >= minZ && zTop <= maxZ) {
+                    for (int x = xStart; x <= xEnd; x++) {
+                        found = scanColumnInBox(x, zTop, boundsCenter, boundsRadius, minY, maxY, accept, scanned);
+                        if (found != null) break outer;
+                    }
+                }
+                int zBottom = oz + ring;
+                if (zBottom >= minZ && zBottom <= maxZ) {
+                    for (int x = xStart; x <= xEnd; x++) {
+                        found = scanColumnInBox(x, zBottom, boundsCenter, boundsRadius, minY, maxY, accept, scanned);
+                        if (found != null) break outer;
+                    }
                 }
             }
-            return false;
-        });
+            int zStart = Math.max(oz - ring + 1, minZ);
+            int zEnd = Math.min(oz + ring - 1, maxZ);
+            if (zStart <= zEnd) {
+                int xLeft = ox - ring;
+                if (xLeft >= minX && xLeft <= maxX) {
+                    for (int z = zStart; z <= zEnd; z++) {
+                        found = scanColumnInBox(xLeft, z, boundsCenter, boundsRadius, minY, maxY, accept, scanned);
+                        if (found != null) break outer;
+                    }
+                }
+                int xRight = ox + ring;
+                if (xRight >= minX && xRight <= maxX) {
+                    for (int z = zStart; z <= zEnd; z++) {
+                        found = scanColumnInBox(xRight, z, boundsCenter, boundsRadius, minY, maxY, accept, scanned);
+                        if (found != null) break outer;
+                    }
+                }
+            }
+        }
         VillageScanStats.recordScan(scanned[0]);
-        return found[0];
+        return found;
+    }
+
+    private static BlockPos scanColumnInBox(int x, int z, BlockPos boundsCenter, int boundsRadius,
+                                            int minY, int maxY, Predicate<BlockPos> accept, int[] scanned) {
+        if (Math.max(Math.abs(x - boundsCenter.getX()), Math.abs(z - boundsCenter.getZ())) > boundsRadius) {
+            return null;
+        }
+        for (int y = minY; y <= maxY; y++) {
+            BlockPos pos = new BlockPos(x, y, z);
+            scanned[0]++;
+            if (accept.test(pos)) return pos.immutable();
+        }
+        return null;
     }
 
     /**

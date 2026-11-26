@@ -74,8 +74,12 @@ public final class VillageDailyLife {
     }
 
     static boolean tryStartSocialVisit(Villager villager, ServerLevel level, long now) {
+        return tryStartSocialVisit(villager, level, now, LivingVillagesConfig.ENABLE_DAILY_LIFE.get());
+    }
+
+    static boolean tryStartSocialVisit(Villager villager, ServerLevel level, long now, boolean featureEnabled) {
         if (villager == null || level == null || !villager.isAlive() || villager.isBaby()
-            || !LivingVillagesConfig.ENABLE_DAILY_LIFE.get()) return false;
+            || !featureEnabled) return false;
         CompoundTag data = villager.getPersistentData();
         if (data.getBoolean(ACTIVE)
             || now < data.getLong(NEXT_ATTEMPT)
@@ -288,20 +292,7 @@ public final class VillageDailyLife {
     }
 
     private static boolean hasHigherPriorityTask(CompoundTag data) {
-        return data.getBoolean("livingvillages_treework_active")
-            || data.getBoolean("livingvillages_treework_replant_active")
-            || data.getBoolean("livingvillages_mining_active")
-            || data.getBoolean("livingvillages_defense_has_route")
-            || data.getBoolean("livingvillages_logistics_active")
-            || data.getBoolean("livingvillages_industry_route_active")
-            || data.getBoolean(VillageCraftingJobs.ACTIVE_KEY)
-            || data.getBoolean(VillageBuilder.ACTIVE_KEY)
-            || data.getBoolean(VillageFarmBuilder.ACTIVE_KEY)
-            || data.getBoolean(VillagerAutonomy.HARVEST_ACTIVE_KEY)
-            || data.getBoolean(VillagerAutonomy.HARVEST_CYCLE_KEY)
-            || data.getBoolean(VillagerAutonomy.SEED_FETCH_ACTIVE_KEY)
-            || data.getBoolean("livingvillages_autonomy_target_active")
-            || data.getBoolean(VillageLivestock.ACTIVE_KEY);
+        return VillagerTaskCoordinator.hasAnyWorkTask(data);
     }
 
     private static void setRoute(Villager villager, Villager target) {

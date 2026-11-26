@@ -57,7 +57,8 @@ public final class VillagerSoul {
     }
 
     public static void onVillagerTick(EntityTickEvent.Post event) {
-        if (!(event.getEntity() instanceof Villager villager) || villager.level().isClientSide()) {
+        if (!(event.getEntity() instanceof Villager villager) || villager.level().isClientSide()
+            || !villager.isAlive() || villager.tickCount % 20 != 0) {
             return;
         }
         if (!LivingVillagesConfig.ENABLE_PERSONALITIES.get()) {
@@ -698,6 +699,7 @@ public final class VillagerSoul {
 
     public static void onStorageTamperedByPlayer(net.neoforged.neoforge.event.level.BlockEvent.BreakEvent event) {
         if (!(event.getLevel() instanceof ServerLevel serverLevel)) return;
+        if (!LivingVillagesConfig.ENABLE_RELATIONSHIP_MEMORY.get()) return;
         Player player = event.getPlayer();
         if (player == null || player.isCreative()) return;
         BlockPos pos = event.getPos();
@@ -707,6 +709,8 @@ public final class VillagerSoul {
             && !state.is(net.minecraft.world.level.block.Blocks.BARREL)) {
             return;
         }
+        // Only penalize breaking a container actually owned by a village, never the player's own chest.
+        if (!VillageRegistry.hasOwnedStorageAt(serverLevel, pos)) return;
         recordPlayerTheft(serverLevel, pos, player.getUUID());
     }
 

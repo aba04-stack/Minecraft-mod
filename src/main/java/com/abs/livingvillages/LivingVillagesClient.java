@@ -173,11 +173,19 @@ public final class LivingVillagesClient {
         }
 
         @Override
-        public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-            renderBackground(graphics, mouseX, mouseY, partialTick);
+        public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            super.renderBackground(graphics, mouseX, mouseY, partialTick);
             graphics.fill(panelLeft, panelTop, panelLeft + PANEL_WIDTH, panelTop + PANEL_HEIGHT, 0xF0182028);
             graphics.fill(panelLeft + 2, panelTop + 2, panelLeft + PANEL_WIDTH - 2,
                 panelTop + PANEL_HEIGHT - 2, 0xE62C3742);
+        }
+
+        @Override
+        public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            // Screen.render invokes renderBackground() once before drawing buttons, so drawing the
+            // panel inside renderBackground() and text after super.render() prevents the dark screen
+            // overlay from dimming over our panel and labels.
+            super.render(graphics, mouseX, mouseY, partialTick);
             graphics.drawCenteredString(font, title, width / 2, panelTop + 8, 0xFFFFD16D);
             graphics.drawString(font, Component.translatable("livingvillages.elder.population",
                 data.population(), data.adults(), data.children()), panelLeft + 20, panelTop + 28, 0xFFFFFFFF);
@@ -205,7 +213,6 @@ public final class LivingVillagesClient {
                 panelTop + 118, 0x668CA3B5);
             graphics.drawString(font, Component.translatable("livingvillages.elder.actions_heading"),
                 panelLeft + 20, panelTop + 108, 0xFFFFD16D);
-            super.render(graphics, mouseX, mouseY, partialTick);
         }
 
         /**
